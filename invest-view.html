@@ -1028,6 +1028,15 @@
     let PROVENTOS_PENDENTES = false;
     let PRECOS_ATUAIS = {};
 
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
     function tokenEstaConfigurado() {
       return typeof TOKEN_BRAPI === 'string' && TOKEN_BRAPI.trim().length > 5 && !TOKEN_BRAPI.includes('COLE');
     }
@@ -1049,7 +1058,9 @@
     }
     function adicionarAtivo(ticker) {
       const t = String(ticker).trim().toUpperCase();
-      if (!t || t.length < 4) return { erro: 'Ticker muito curto. Use pelo menos 4 caracteres.' };
+      if (!/^[A-Z0-9]{4,10}$/.test(t)) {
+        return { erro: 'Ticker inválido. Use 4 a 10 caracteres alfanuméricos.' };
+      }
       const lista = carregarCarteira();
       if (lista.includes(t)) return { erro: `O ticker ${t} já está na carteira.` };
       lista.push(t);
@@ -1160,13 +1171,13 @@
       lista.forEach(ticker => {
         const perfil = PERFIS_EMPRESAS[ticker];
         const nome = nomeExibicao(ticker, perfil).nome;
-        const setor = perfil?.setor && perfil.setor !== 'N/D' ? `<span class="setor-tag">${perfil.setor}</span>` : '';
+        const setor = perfil?.setor && perfil.setor !== 'N/D' ? `<span class="setor-tag">${escapeHtml(perfil.setor)}</span>` : '';
         const div = document.createElement('div');
         div.className = 'ativo-gerenciado';
         div.innerHTML = `
           <div class="ativo-info">
-            <span class="ticker-tag">${ticker}</span>
-            <span class="ativo-nome">${nome}</span>
+            <span class="ticker-tag">${escapeHtml(ticker)}</span>
+            <span class="ativo-nome">${escapeHtml(nome)}</span>
             ${setor}
           </div>
           <div class="ativo-acoes">
@@ -1525,6 +1536,9 @@
       const classif = classificarPl(pl);
 
       const { nome, setor } = nomeExibicao(ticker, perfil);
+      const nomeSeguro = escapeHtml(nome);
+      const setorSeguro = escapeHtml(setor);
+      const tickerSeguro = escapeHtml(ticker);
       const temHistorico = historicoPrecos && historicoPrecos.historicalDataPrice && historicoPrecos.historicalDataPrice.length > 0;
 
       const div = document.createElement('div');
@@ -1539,8 +1553,8 @@
 
       let html = `
         <div class="card-top">
-          <h2>${nome}${setor ? ` <span class="setor-tag">${setor}</span>` : ''}</h2>
-          <span class="ticker-tag">${ticker}</span>
+          <h2>${nomeSeguro}${setor ? ` <span class="setor-tag">${setorSeguro}</span>` : ''}</h2>
+          <span class="ticker-tag">${tickerSeguro}</span>
         </div>
         <div class="card-badges">${badges.join('')}</div>
         <div class="preco-linha">
@@ -1562,8 +1576,8 @@
 
       html += `
         <div class="card-actions">
-          <button class="btn-card-primario" data-abrir-ativo="${ticker}">Posição & Proventos</button>
-          ${temHistorico ? `<button class="btn-card-secundario" data-abrir-tecnica="${ticker}">Análise Técnica</button>` : ''}
+          <button class="btn-card-primario" data-abrir-ativo="${tickerSeguro}">Posição & Proventos</button>
+          ${temHistorico ? `<button class="btn-card-secundario" data-abrir-tecnica="${tickerSeguro}">Análise Técnica</button>` : ''}
         </div>`;
 
       div.innerHTML = html;
@@ -1573,7 +1587,7 @@
     function renderErroCard(m, t) {
       const d = document.createElement('div');
       d.className = 'card erro-card';
-      d.innerHTML = `<strong>${t}</strong> ${m}`;
+      d.innerHTML = `<strong>${escapeHtml(t)}</strong> ${escapeHtml(m)}`;
       return d;
     }
 
@@ -1928,7 +1942,7 @@
 
     async function calcularSazonalidadeDinamica(token) {
       try {
-        const url = `https://brapi.dev/api/v2/stocks/historical?symbols=^BVSP&range=3mo&interval=1d&sortOrder=asc`;
+        const url = `https://brapi.dev/api/v2/stocks/historical?symbols=^BVSP&range=5y&interval=1mo&sortOrder=asc`;
         const r = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
         if (!r.ok) return null;
         const j = await r.json();
@@ -1939,7 +1953,11 @@
           const anterior = prices[i-1].close, atual = prices[i].close;
           if (!anterior || !atual || anterior === 0) continue;
           const retorno = ((atual - anterior) / anterior) * 100;
-          const mes = new Date(prices[i].date * 1000).getMonth();
+          const data = typeof prices[i].date === 'number'
+            ? new Date(prices[i].date * 1000)
+            : new Date(prices[i].date);
+          if (Number.isNaN(data.getTime())) continue;
+          const mes = data.getMonth();
           if (retornosPorMes[mes]) retornosPorMes[mes].push(retorno);
         }
         const nomesMeses = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
